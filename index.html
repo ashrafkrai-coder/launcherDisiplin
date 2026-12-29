@@ -17,11 +17,11 @@ dialog{max-width:min(420px,91vw);width:100%;border:1px solid var(--line);border-
 
 /* Interactive rotation: move five independent icons around the flat orbit.
    Only transforms change while dragging; the labels and icons stay upright. */
-.stage{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.stage{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
 .stage.dragging{cursor:grabbing}
 .stage .app{left:50%!important;top:50%!important;transform:translate3d(-50%,-50%,0);will-change:transform;backface-visibility:hidden;transition:none}
-.stage .appLink{-webkit-user-drag:none;touch-action:none}
-.stage.dragging .appLink{pointer-events:none}
+.stage .appLink,.stage .center{-webkit-user-drag:none;-webkit-touch-callout:none;touch-action:none}
+.stage.dragging .appLink{cursor:grabbing}
 .stage.moving .appIcon,.stage.moving .appLink:hover .appIcon,.stage.moving .appLink:active .appIcon{transform:none;transition:none;box-shadow:0 2px 5px #18243b19}
 .stage.moving .appLink{animation:none;opacity:1}
 @media(hover:none){.appLink:hover:not(:active) .appIcon{transform:none}.appLink:not(:active) .appIcon{transition:transform .12s}}
@@ -50,7 +50,7 @@ dialog{max-width:min(420px,91vw);width:100%;border:1px solid var(--line);border-
 <main id="main"></main>
 <div class="hint" id="hint"></div><div class="recentLine" id="recent"></div>
 <section class="favorites"><div class="favHead"><h2 id="favHeading"></h2><button id="manage">Urus</button></div><div class="dock" id="dock"></div></section>
-<footer class="footer">ANIMATED CIRCULAR ICON LAUNCHER · V2.1</footer>
+<footer class="footer">ANIMATED CIRCULAR ICON LAUNCHER · V2.2</footer>
 </div>
 <dialog id="dialog"><h2>Urus kegemaran</h2><p>Tekan bintang untuk pin atau nyahpin. Ikon kongsi menyalin pautan aplikasi.</p><div id="manageList"></div><button class="close installBtn" id="installBtn">Pasang aplikasi</button><button class="close" id="close">Selesai</button></dialog><div id="toast" class="toast" role="status"></div>
 <script src="apps.js"></script>
@@ -100,7 +100,7 @@ $('#circleBtn').onclick=()=>{if(order.length>7||!order.length)return;view='circl
 // Render only at display refresh rate. Cache geometry and nodes once on mount/resize.
 // No layout reads, querySelectorAll, shadow changes or custom-property writes inside drawRotation().
 let angle=Number(get('angle',0))||0, spinFrame=0, paintFrame=0, drag=null, blockClickUntil=0, stageRef=null;
-let nodes=[], geometry={r:0,iconRadius:0,cx:0,cy:0};
+let nodes=[], geometry={r:0,iconRadius:0,cx:0,cy:0}, gestureController=null;
 const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
 const norm=a=>((a%360)+360)%360;
 const deltaAngle=(a,b)=>((a-b+540)%360)-180;
@@ -125,6 +125,7 @@ function saveAngle(){angle=norm(angle);set('angle',angle)}
 function setMoving(active){stageRef?.classList.toggle('moving',active)}
 function finishMoving(){if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0}drawRotation();setMoving(false);saveAngle()}
 function stopRotation(){
+ if(gestureController){gestureController.abort();gestureController=null}
  if(spinFrame)cancelAnimationFrame(spinFrame);if(paintFrame)cancelAnimationFrame(paintFrame);
  spinFrame=paintFrame=0;stageRef?.classList.remove('dragging','moving');drag=null;
 }
@@ -178,38 +179,75 @@ function mountRotation(){
   const observed=(last.a-first.a)/Math.max(12,last.t-first.t);
   return Math.max(-3.2,Math.min(3.2,observed));
  }
- st.addEventListener('pointerdown',e=>{
-  if(!e.isPrimary||e.button!==0)return;
+ // Android/iOS: use native Touch Events, which keep their starting target
+ // throughout the touch. Do not transfer implicit pointer capture between icons.
+ // Mouse and pen still use pointer events, with global move/end listeners.
+ const nativeTouch=typeof window.TouchEvent==='function'||'ontouchstart' in window;
+ function begin(e){
+  if(drag)return false;
   stopRotation();blockClickUntil=0;measureRotation();drawRotation();
   const p=pos(e);
   drag={id:e.pointerId,x:p.x,y:p.y,lastX:p.x,lastY:p.y,lastA:p.a,lastR:p.r,lastMove:p.t,moved:false,linear:p.r<hubThreshold(),
    horizontalSign:p.r<hubThreshold()?1:(p.y>geometry.cy?-1:1),
    verticalSign:p.r<hubThreshold()?1:(p.x<geometry.cx?-1:1),samples:[{t:p.t,a:angle}]};
- });
- st.addEventListener('pointermove',e=>{
+  gestureController=new AbortController();
+  window.addEventListener('blur',()=>{stopRotation();finishMoving()},{once:true,signal:gestureController.signal});
+  return true;
+ }
+ function move(e){
   if(!drag||drag.id!==e.pointerId)return;
   const d=drag,p=pos(e);
   if(!d.moved&&Math.hypot(p.x-d.x,p.y-d.y)<4)return;
-  if(!d.moved){d.moved=true;st.classList.add('dragging','moving');try{st.setPointerCapture(e.pointerId)}catch{}}
-  // Coalesced touch samples retain the whole finger path, while rendering only once per frame.
+  if(!d.moved){
+   d.moved=true;st.classList.add('dragging','moving');
+   // No capture transfer for touch; global listeners already receive the gesture.
+   if(e.pointerType==='mouse'){try{st.setPointerCapture(e.pointerId)}catch{}}
+  }
   const events=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];
   for(const sample of events)applyPoint(d,pos(sample));
-  applyPoint(d,p);
-  queueDraw();
- },{passive:true});
+  applyPoint(d,p);queueDraw();
+ }
  function end(e,cancelled=false){
-  if(!drag||drag.id!==e.pointerId)return;
+  if(!drag||drag.id!==e.pointerId)return false;
   const d=drag;
   if(d.moved&&!cancelled)applyPoint(d,pos(e));
   drag=null;st.classList.remove('dragging');
+  gestureController?.abort();gestureController=null;
   if(d.moved){
    blockClickUntil=performance.now()+350;
    if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0}drawRotation();
    coast(cancelled?0:recentVelocity(d,e.timeStamp));
   }else finishMoving();
+  return d.moved;
  }
- st.addEventListener('pointerup',e=>end(e));st.addEventListener('pointercancel',e=>end(e,true));
- st.addEventListener('lostpointercapture',e=>end(e,true));
+ function touchPoint(t,e){return{pointerId:'touch-'+t.identifier,pointerType:'touch',clientX:t.clientX,clientY:t.clientY,timeStamp:e.timeStamp}}
+ function activeTouch(e){return Array.from(e.changedTouches||[]).find(t=>drag?.id==='touch-'+t.identifier)}
+ st.addEventListener('touchstart',e=>{
+  if(!nativeTouch||drag||e.touches.length!==1||!e.changedTouches.length)return;
+  if(!begin(touchPoint(e.changedTouches[0],e)))return;
+  const signal=gestureController.signal;
+  window.addEventListener('touchmove',ev=>{
+   const t=activeTouch(ev);if(!t)return;move(touchPoint(t,ev));
+   if(drag?.moved&&ev.cancelable)ev.preventDefault();
+  },{capture:true,passive:false,signal});
+  const touchEnd=(ev,cancelled=false)=>{
+   const t=activeTouch(ev);if(!t)return;
+   const moved=end(touchPoint(t,ev),cancelled);
+   if(moved&&ev.cancelable)ev.preventDefault();
+  };
+  window.addEventListener('touchend',ev=>touchEnd(ev),{capture:true,passive:false,signal});
+  window.addEventListener('touchcancel',ev=>touchEnd(ev,true),{capture:true,passive:false,signal});
+ },{passive:true});
+ st.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0)||(e.pointerType==='touch'&&nativeTouch)||drag)return;
+  if(!begin(e))return;
+  const signal=gestureController.signal;
+  window.addEventListener('pointermove',move,{capture:true,passive:true,signal});
+  window.addEventListener('pointerup',ev=>end(ev),{capture:true,passive:true,signal});
+  window.addEventListener('pointercancel',ev=>end(ev,true),{capture:true,passive:true,signal});
+  // lostpointercapture is not pointerup: touch capture transfers can fire it mid-drag.
+ });
+ st.addEventListener('contextmenu',e=>e.preventDefault());
  st.addEventListener('click',e=>{if(performance.now()<blockClickUntil){e.preventDefault();e.stopImmediatePropagation();blockClickUntil=0}},true);
  st.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();animateBy((e.key==='ArrowLeft'?-1:1)*360/order.length)}});
  $('#rotateLeft').onclick=()=>animateBy(-360/order.length);$('#rotateRight').onclick=()=>animateBy(360/order.length);
