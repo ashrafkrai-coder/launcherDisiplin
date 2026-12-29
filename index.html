@@ -50,7 +50,7 @@ dialog{max-width:min(420px,91vw);width:100%;border:1px solid var(--line);border-
 <main id="main"></main>
 <div class="hint" id="hint"></div><div class="recentLine" id="recent"></div>
 <section class="favorites"><div class="favHead"><h2 id="favHeading"></h2><button id="manage">Urus</button></div><div class="dock" id="dock"></div></section>
-<footer class="footer">ANIMATED CIRCULAR ICON LAUNCHER · V2.0</footer>
+<footer class="footer">ANIMATED CIRCULAR ICON LAUNCHER · V2.1</footer>
 </div>
 <dialog id="dialog"><h2>Urus kegemaran</h2><p>Tekan bintang untuk pin atau nyahpin. Ikon kongsi menyalin pautan aplikasi.</p><div id="manageList"></div><button class="close installBtn" id="installBtn">Pasang aplikasi</button><button class="close" id="close">Selesai</button></dialog><div id="toast" class="toast" role="status"></div>
 <script src="apps.js"></script>
@@ -82,7 +82,7 @@ function render(){
  $('#circleBtn').disabled=order.length>7||!order.length;$('#circleBtn').classList.toggle('active',view==='circle');$('#gridBtn').classList.toggle('active',view==='grid');$('#circleBtn').setAttribute('aria-pressed',view==='circle');$('#gridBtn').setAttribute('aria-pressed',view==='grid');
  if(view==='circle')$('#main').innerHTML='<div class="stage" tabindex="0" aria-label="Pelancar bulat. Seret untuk pusing, atau gunakan anak panah kiri dan kanan."><div class="orbit"></div><button class="center" id="center" aria-label="Urus aplikasi">'+svg('shield')+'<strong>DISIPLIN</strong><small>'+order.length+' aplikasi</small></button>'+order.map((a,i)=>'<div class="app" data-i="'+i+'" style="--i:'+i+'">'+link(a)+'</div>').join('')+'</div>';
  else $('#main').innerHTML='<div class="grid">'+(order.length?order.map((a,i)=>'<div class="app" data-i="'+i+'">'+link(a,true)+'</div>').join(''):'<div class="empty">Tiada aplikasi</div>')+'</div>';
- $('#hint').innerHTML=view==='circle'?'<div class="rotationControls"><button class="rotateButton" id="rotateLeft" aria-label="Pusing kiri">'+svg('rotL')+'</button><span>Seret untuk pusing<br>Sentuh ikon untuk buka</span><button class="rotateButton" id="rotateRight" aria-label="Pusing kanan">'+svg('rotR')+'</button></div>':svg('tap')+' Sentuh ikon untuk buka aplikasi';
+ $('#hint').innerHTML=view==='circle'?'<div class="rotationControls"><button class="rotateButton" id="rotateLeft" aria-label="Pusing kiri">'+svg('rotL')+'</button><span>Seret keliling atau jentik<br>Sentuh ikon untuk buka</span><button class="rotateButton" id="rotateRight" aria-label="Pusing kanan">'+svg('rotR')+'</button></div>':svg('tap')+' Sentuh ikon untuk buka aplikasi';
  if(view==='circle') mountRotation();
  $('#center')?.addEventListener('click',showManage);
  $('#dock').innerHTML=favs.length?favs.map(BY).map(a=>'<a href="'+esc(a.url)+'" target="_blank" rel="noopener noreferrer" data-open="'+esc(a.id)+'" aria-label="Buka kegemaran '+esc(a.name)+'">'+icon(a)+'<span class="appName">'+esc(a.name)+'</span></a>').join(''):'<div class="empty">Belum ada kegemaran. Tekan Urus.</div>';
@@ -135,11 +135,14 @@ function animateBy(degrees){
   if(t<1)spinFrame=requestAnimationFrame(frame);else{spinFrame=0;finishMoving()}};
  spinFrame=requestAnimationFrame(frame);
 }
+// Real wheel physics: the rim follows the finger's unwrapped angle at 1:1.
+// Flick speed is measured from recent samples, not the last isolated event.
 function coast(speed){
  if(reduce.matches||Math.abs(speed)<.035){finishMoving();return}
- let start=angle,startAt=performance.now(),tau=180;
+ speed=Math.max(-3.2,Math.min(3.2,speed));
+ const start=angle,startAt=performance.now(),tau=420;
  const frame=now=>{const t=Math.max(0,now-startAt);angle=start+speed*tau*(1-Math.exp(-t/tau));drawRotation();
-  if(t<680&&Math.abs(speed*Math.exp(-t/tau))>.018)spinFrame=requestAnimationFrame(frame);else{spinFrame=0;finishMoving()}};
+  if(t<1750&&Math.abs(speed*Math.exp(-t/tau))>.018)spinFrame=requestAnimationFrame(frame);else{spinFrame=0;finishMoving()}};
  spinFrame=requestAnimationFrame(frame);
 }
 function mountRotation(){
@@ -147,30 +150,62 @@ function mountRotation(){
  nodes=[...st.querySelectorAll('.app')].map((el,i)=>{const a=i*2*Math.PI/order.length;return{el,c:Math.cos(a),s:Math.sin(a)}});
  measureRotation();drawRotation();
  st.addEventListener('dragstart',e=>e.preventDefault());
- function pos(e){const x=e.clientX-geometry.cx,y=e.clientY-geometry.cy;return{a:Math.atan2(y,x)*180/Math.PI,r:Math.hypot(x,y),x:e.clientX,y:e.clientY}}
+ function pos(e){const x=e.clientX-geometry.cx,y=e.clientY-geometry.cy;return{a:Math.atan2(y,x)*180/Math.PI,r:Math.hypot(x,y),x:e.clientX,y:e.clientY,t:e.timeStamp}}
+ // Within the hub a polar angle is ambiguous. Treat such gestures as a smooth swipe.
+ const hubThreshold=()=>Math.max(24,geometry.r*.38);
+ function record(d,p){
+  const last=d.samples[d.samples.length-1];
+  if(last&&p.t<=last.t){last.a=angle;return}
+  d.samples.push({t:p.t,a:angle});
+  while(d.samples.length>2&&d.samples[1].t<p.t-130)d.samples.shift();
+ }
+ function applyPoint(d,p){
+  const dx=p.x-d.lastX,dy=p.y-d.lastY;
+  if(Math.hypot(dx,dy)<.1)return;
+  // The wheel tracks the actual angle when the finger follows the rim, including 360-degree wraps.
+  // When a straight swipe crosses the hub, continue smoothly rather than jumping 180 degrees.
+  let change;
+  if(d.linear||p.r<hubThreshold()||d.lastR<hubThreshold()){
+   // A short swipe near the hub gives a useful spin without losing control.
+   const gain=Math.max(1.25,Math.min(1.9,150/Math.max(geometry.r,1)));
+   change=(Math.abs(dx)>=Math.abs(dy)?dx*d.horizontalSign:dy*d.verticalSign)*gain;
+  }else change=deltaAngle(p.a,d.lastA);
+  angle+=change;d.lastX=p.x;d.lastY=p.y;d.lastA=p.a;d.lastR=p.r;d.lastMove=p.t;record(d,p);
+ }
+ function recentVelocity(d,releaseTime){
+  if(releaseTime-d.lastMove>130||d.samples.length<2)return 0;
+  const last=d.samples[d.samples.length-1],first=d.samples[0];
+  const observed=(last.a-first.a)/Math.max(12,last.t-first.t);
+  return Math.max(-3.2,Math.min(3.2,observed));
+ }
  st.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0)return;
   stopRotation();blockClickUntil=0;measureRotation();drawRotation();
-  const p=pos(e);drag={id:e.pointerId,x:p.x,y:p.y,lastX:p.x,lastA:p.a,lastR:p.r,time:e.timeStamp,moved:false,speed:0,linear:p.r<48};
+  const p=pos(e);
+  drag={id:e.pointerId,x:p.x,y:p.y,lastX:p.x,lastY:p.y,lastA:p.a,lastR:p.r,lastMove:p.t,moved:false,linear:p.r<hubThreshold(),
+   horizontalSign:p.r<hubThreshold()?1:(p.y>geometry.cy?-1:1),
+   verticalSign:p.r<hubThreshold()?1:(p.x<geometry.cx?-1:1),samples:[{t:p.t,a:angle}]};
  });
  st.addEventListener('pointermove',e=>{
   if(!drag||drag.id!==e.pointerId)return;
-  const p=pos(e),d=drag;
-  if(!d.moved&&Math.hypot(p.x-d.x,p.y-d.y)<7)return;
+  const d=drag,p=pos(e);
+  if(!d.moved&&Math.hypot(p.x-d.x,p.y-d.y)<4)return;
   if(!d.moved){d.moved=true;st.classList.add('dragging','moving');try{st.setPointerCapture(e.pointerId)}catch{}}
-  // Avoid the 180-degree jump if a finger crosses the hub.
-  const change=d.linear||p.r<46||d.lastR<46?(p.x-d.lastX)*.75:deltaAngle(p.a,d.lastA);
-  const dt=Math.max(8,e.timeStamp-d.time),instant=Math.max(-.85,Math.min(.85,change/dt));
-  angle+=change;d.speed=.60*d.speed+.40*instant;d.lastX=p.x;d.lastA=p.a;d.lastR=p.r;d.time=e.timeStamp;
+  // Coalesced touch samples retain the whole finger path, while rendering only once per frame.
+  const events=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[];
+  for(const sample of events)applyPoint(d,pos(sample));
+  applyPoint(d,p);
   queueDraw();
  },{passive:true});
  function end(e,cancelled=false){
   if(!drag||drag.id!==e.pointerId)return;
-  const d=drag;drag=null;st.classList.remove('dragging');
+  const d=drag;
+  if(d.moved&&!cancelled)applyPoint(d,pos(e));
+  drag=null;st.classList.remove('dragging');
   if(d.moved){
    blockClickUntil=performance.now()+350;
    if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0}drawRotation();
-   coast(cancelled||e.timeStamp-d.time>115?0:d.speed);
+   coast(cancelled?0:recentVelocity(d,e.timeStamp));
   }else finishMoving();
  }
  st.addEventListener('pointerup',e=>end(e));st.addEventListener('pointercancel',e=>end(e,true));
