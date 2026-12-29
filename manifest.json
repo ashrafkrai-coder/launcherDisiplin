@@ -1,6 +1,6 @@
 {
-  "name": "Portal Aplikasi",
-  "short_name": "Portal",
+  "name": "Smart Launcher",
+  "short_name": "Smart Launcher",
   "description": "Pelancar semua aplikasi sekolah",
   "id": "./index.html",
   "start_url": "./index.html",

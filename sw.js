@@ -1,5 +1,5 @@
 // Network-first app shell; preserve offline access and update installed PWAs.
-const CACHE = "portal-v10-252";
+const CACHE = "portal-v11-253";
 const ASSETS = ["./", "./index.html", "./apps.js", "./manifest.json",
   "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png",
   "./icons/maskable-192.png", "./icons/maskable-512.png",
