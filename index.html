@@ -96,13 +96,14 @@ dialog{max-height:85dvh;overflow-y:auto}
    Only the outer tile transform changes as the wheel follows the finger. */
 .stage .appLink {animation:none;opacity:1}
 .stage .appIcon,.stage .appLink:hover .appIcon,.stage .appLink:active .appIcon {animation:none;opacity:1;transform:none;transition:none;box-shadow:0 3px 9px color-mix(in srgb,var(--c2) 22%,transparent),inset 0 1px 1px #ffffff48}
+.footer{font-size:clamp(10px,2.8vw,12px);font-weight:600;letter-spacing:0;line-height:1.35;text-wrap:balance}
 </style></head><body>
 <div class="shell">
 <header class="headerCard"><div class="head"><div class="identity"><div class="brandmark" id="brand"></div><div><strong>Smart Launcher</strong><small id="portalSubtitle">Unit Disiplin SMK Taman Medan</small></div></div><div class="headActions"><button id="theme" class="iconButton" aria-label="Tukar tema" title="Tukar tema"></button><button id="settings" class="iconButton" aria-label="Tetapan" title="Tetapan"></button></div></div>
 <section class="calendar"><div class="dateOnly" id="date">Selasa, 29 Disember 2026</div><div class="clock"><strong id="clock">12:00</strong><em id="ampm">PTG</em></div></section></header>
 <div class="viewbar"><div><h1>Aplikasi</h1><p><span id="appCount"></span> aplikasi · Akses pantas</p></div><div class="seg" role="group" aria-label="Paparan"><button class="active" id="circleBtn" aria-label="Paparan bulat"></button><button id="gridBtn" aria-label="Paparan grid"></button></div></div>
 <div class="launcherArea"><main id="main"></main></div>
-<footer class="footer">CIRCULAR LAUNCHER · V2.5.3</footer>
+<footer class="footer" data-version="2.5.4">Disiplin Pertama · Akademik Utama · Kokurikulum Bitara</footer>
 </div>
 <dialog id="dialog" aria-labelledby="settingsTitle"><div class="settingsHead"><h2 id="settingsTitle">Tetapan</h2><button class="iconButton dismiss" id="closeTop" aria-label="Tutup tetapan">×</button></div>
 <p>Urus pintasan dan pilihan aplikasi.</p>
